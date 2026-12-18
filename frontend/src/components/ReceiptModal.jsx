@@ -41,16 +41,16 @@ export default function ReceiptModal({ order, onClose }) {
               <p className="font-bold mt-2">ORDER RECEIPT</p>
             </div>
 
-            <div className="space-y-1">
-              <p><span className="font-bold">Order No:</span> {order.order_number}</p>
-              <p><span className="font-bold">Date:</span> {new Date(order.created_at).toLocaleString()}</p>
-              <p><span className="font-bold">Customer:</span> {order.customer_details?.name}</p>
-              <p><span className="font-bold">Phone:</span> {order.customer_details?.phone}</p>
-              <p><span className="font-bold">Collection Date:</span> {order.collection_date}</p>
-              <p><span className="font-bold">Received By:</span> {order.received_by_name || 'Staff'}</p>
+            <div className="receipt-details">
+              <p className="receipt-detail-row"><span>Order No:</span><span>{order.order_number}</span></p>
+              <p className="receipt-detail-row"><span>Date:</span><span>{new Date(order.created_at).toLocaleString()}</span></p>
+              <p className="receipt-detail-row"><span>Customer:</span><span>{order.customer_details?.name}</span></p>
+              <p className="receipt-detail-row"><span>Phone:</span><span>{order.customer_details?.phone}</span></p>
+              <p className="receipt-detail-row"><span>Collection Date:</span><span>{order.collection_date}</span></p>
+              <p className="receipt-detail-row"><span>Received By:</span><span>{order.received_by_name || 'Staff'}</span></p>
             </div>
 
-            <table className="w-full text-left border-t border-b border-dashed my-2 py-2">
+            <table className="receipt-items w-full text-left border-t border-b border-dashed my-2 py-2">
               <thead>
                 <tr className="border-b border-dashed">
                   <th className="py-1">Item</th>
