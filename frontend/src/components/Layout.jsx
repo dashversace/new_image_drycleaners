@@ -64,7 +64,7 @@ export default function Layout() {
         </header>
 
         <div className="flex-1 p-6 overflow-y-auto">
-          <Outlet />
+          <Outlet context={{ role }} />
         </div>
       </main>
     </div>

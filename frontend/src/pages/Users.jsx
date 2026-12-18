@@ -1,12 +1,15 @@
 import React, { useEffect, useState } from 'react';
+import { useOutletContext } from 'react-router-dom';
 import api from '../api/axios';
 
 export default function Users() {
+  const { role: currentRole } = useOutletContext();
   const [users, setUsers] = useState([]);
   const [username, setUsername] = useState('');
   const [password, setPassword] = useState('');
   const [role, setRole] = useState('Receptionist');
   const [phone, setPhone] = useState('');
+  const isAdmin = currentRole === 'Admin';
 
   const fetchUsers = () => {
     api.get('users/').then(res => setUsers(res.data)).catch(() => {});
@@ -24,6 +27,17 @@ export default function Users() {
       fetchUsers();
     } catch (err) {
       alert('Failed to create user.');
+    }
+  };
+
+  const handleDelete = async (user) => {
+    if (!window.confirm(`Delete user "${user.username}"? Existing orders and audit history will be kept.`)) return;
+
+    try {
+      await api.delete(`users/${user.id}/`);
+      fetchUsers();
+    } catch (err) {
+      alert(err.response?.data?.detail || 'Failed to delete user.');
     }
   };
 
@@ -65,6 +79,7 @@ export default function Users() {
                 <th className="p-3">Username</th>
                 <th className="p-3">Role</th>
                 <th className="p-3">Phone</th>
+                {isAdmin && <th className="p-3">Action</th>}
               </tr>
             </thead>
             <tbody>
@@ -73,8 +88,18 @@ export default function Users() {
                   <td className="p-3 font-semibold">{u.username}</td>
                   <td className="p-3"><span className="px-2 py-0.5 bg-sky-100 text-sky-800 rounded text-xs font-bold">{u.role}</span></td>
                   <td className="p-3">{u.phone || 'N/A'}</td>
+                  {isAdmin && (
+                    <td className="p-3">
+                      <button onClick={() => handleDelete(u)} className="text-xs font-bold text-rose-600 hover:underline">
+                        Delete
+                      </button>
+                    </td>
+                  )}
                 </tr>
               ))}
+              {users.length === 0 && (
+                <tr><td colSpan={isAdmin ? 4 : 3} className="p-4 text-center text-slate-500">No users found.</td></tr>
+              )}
             </tbody>
           </table>
         </div>

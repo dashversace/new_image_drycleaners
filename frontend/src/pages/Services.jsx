@@ -1,11 +1,14 @@
 import React, { useEffect, useState } from 'react';
+import { useOutletContext } from 'react-router-dom';
 import api from '../api/axios';
 
 export default function Services() {
+  const { role: currentRole } = useOutletContext();
   const [services, setServices] = useState([]);
   const [name, setName] = useState('');
   const [price, setPrice] = useState('');
   const [description, setDescription] = useState('');
+  const isAdmin = currentRole === 'Admin';
 
   const fetchServices = () => {
     api.get('services/').then(res => setServices(res.data)).catch(err => console.error(err));
@@ -33,6 +36,18 @@ export default function Services() {
       fetchServices();
     } catch (err) {
       alert('Failed to update service status.');
+    }
+  };
+
+  const handleDelete = async (service) => {
+    if (!window.confirm(`Delete "${service.name}"? If existing orders use it, it will be deactivated instead so their history is preserved.`)) return;
+
+    try {
+      const response = await api.delete(`services/${service.id}/`);
+      fetchServices();
+      if (response.data?.detail) alert(response.data.detail);
+    } catch (err) {
+      alert(err.response?.data?.detail || 'Failed to delete service.');
     }
   };
 
@@ -79,9 +94,16 @@ export default function Services() {
                     </span>
                   </td>
                   <td className="p-3">
-                    <button onClick={() => toggleActive(s)} className="text-xs font-bold text-sky-600 hover:underline">
-                      {s.is_active ? 'Deactivate' : 'Activate'}
-                    </button>
+                    <div className="flex items-center gap-3">
+                      <button onClick={() => toggleActive(s)} className="text-xs font-bold text-sky-600 hover:underline">
+                        {s.is_active ? 'Deactivate' : 'Activate'}
+                      </button>
+                      {isAdmin && (
+                        <button onClick={() => handleDelete(s)} className="text-xs font-bold text-rose-600 hover:underline">
+                          Delete
+                        </button>
+                      )}
+                    </div>
                   </td>
                 </tr>
               ))}

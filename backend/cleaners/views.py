@@ -2,6 +2,8 @@ from rest_framework import viewsets, permissions, status, views
 from rest_framework.response import Response
 from django.contrib.auth.models import User
 from django.utils import timezone
+from django.db import transaction
+from django.db.models.deletion import ProtectedError
 from datetime import timedelta
 from django.db.models import Sum, Count, Q
 from .models import UserProfile, Customer, Service, Order, OrderItem, Payment, StatusHistory, AuditLog
@@ -18,6 +20,12 @@ class IsAdminOrManager(permissions.BasePermission):
     def has_permission(self, request, view):
         return request.user and request.user.is_authenticated and hasattr(request.user, 'profile') and request.user.profile.role in ['Admin', 'Manager']
 
+class IsAdmin(permissions.BasePermission):
+    def has_permission(self, request, view):
+        return request.user and request.user.is_authenticated and (
+            request.user.is_superuser or UserProfile.objects.filter(user=request.user, role='Admin').exists()
+        )
+
 class UserProfileView(views.APIView):
     permission_classes = [permissions.IsAuthenticated]
 
@@ -31,6 +39,10 @@ class UserViewSet(viewsets.ModelViewSet):
     serializer_class = UserManagementSerializer
     permission_classes = [permissions.IsAuthenticated]
 
+    def get_permissions(self):
+        permission_classes = [IsAdmin] if self.action == 'destroy' else [permissions.IsAuthenticated]
+        return [permission() for permission in permission_classes]
+
     def perform_create(self, serializer):
         user = serializer.save()
         log_audit(self.request.user, "CREATE_USER", f"Created user {user.username}", self.request)
@@ -38,6 +50,29 @@ class UserViewSet(viewsets.ModelViewSet):
     def perform_update(self, serializer):
         user = serializer.save()
         log_audit(self.request.user, "UPDATE_USER", f"Updated user {user.username}", self.request)
+
+    def destroy(self, request, *args, **kwargs):
+        user = self.get_object()
+        if user.pk == request.user.pk:
+            return Response(
+                {"detail": "You cannot delete the account you are currently using."},
+                status=status.HTTP_400_BAD_REQUEST
+            )
+
+        is_admin = user.is_superuser or UserProfile.objects.filter(user=user, role='Admin').exists()
+        has_other_admin = User.objects.filter(
+            Q(is_superuser=True) | Q(profile__role='Admin')
+        ).exclude(pk=user.pk).exists()
+        if is_admin and not has_other_admin:
+            return Response(
+                {"detail": "The last administrator cannot be deleted."},
+                status=status.HTTP_400_BAD_REQUEST
+            )
+
+        with transaction.atomic():
+            log_audit(request.user, "DELETE_USER", f"Deleted user {user.username}", request)
+            user.delete()
+        return Response(status=status.HTTP_204_NO_CONTENT)
 
 class CustomerViewSet(viewsets.ModelViewSet):
     queryset = Customer.objects.all().order_by('-created_at')
@@ -73,6 +108,32 @@ class ServiceViewSet(viewsets.ModelViewSet):
     queryset = Service.objects.all().order_by('name')
     serializer_class = ServiceSerializer
     permission_classes = [permissions.IsAuthenticated]
+
+    def get_permissions(self):
+        permission_classes = [IsAdmin] if self.action == 'destroy' else [permissions.IsAuthenticated]
+        return [permission() for permission in permission_classes]
+
+    def destroy(self, request, *args, **kwargs):
+        service = self.get_object()
+        try:
+            with transaction.atomic():
+                service.delete()
+                log_audit(request.user, "DELETE_SERVICE", f"Deleted service {service.name}", request)
+        except ProtectedError:
+            with transaction.atomic():
+                service.is_active = False
+                service.save(update_fields=['is_active'])
+                log_audit(
+                    request.user,
+                    "DEACTIVATE_SERVICE",
+                    f"Deactivated service {service.name} because it is used by existing orders",
+                    request
+                )
+            return Response(
+                {"detail": "This service is used by existing orders, so it was deactivated to preserve order history."},
+                status=status.HTTP_200_OK
+            )
+        return Response(status=status.HTTP_204_NO_CONTENT)
 
     def create(self, request, *args, **kwargs):
         name = request.data.get('name')
