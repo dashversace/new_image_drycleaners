@@ -1,18 +1,77 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import api from '../api/axios';
+import {
+  createReportCsv,
+  createReportFilename,
+  downloadReportCsv,
+  prepareGoogleDrive,
+  uploadReportToGoogleDrive
+} from '../utils/reportExport';
 
 export default function Reports() {
   const [startDate, setStartDate] = useState('');
   const [endDate, setEndDate] = useState('');
   const [reportData, setReportData] = useState(null);
+  const [isGenerating, setIsGenerating] = useState(false);
+  const [isBackingUp, setIsBackingUp] = useState(false);
+  const [message, setMessage] = useState('');
+  const [driveReady, setDriveReady] = useState(false);
+  const [driveLink, setDriveLink] = useState('');
+  const googleClientId = import.meta.env.VITE_GOOGLE_CLIENT_ID;
+
+  useEffect(() => {
+    if (!googleClientId) return;
+
+    let active = true;
+    prepareGoogleDrive()
+      .then(() => {
+        if (active) setDriveReady(true);
+      })
+      .catch((err) => {
+        if (active) setMessage(`Google Drive is unavailable: ${err.message}`);
+      });
+    return () => {
+      active = false;
+    };
+  }, [googleClientId]);
 
   const fetchReport = async (e) => {
     e.preventDefault();
+    setIsGenerating(true);
+    setMessage('');
+    setDriveLink('');
     try {
-      const res = await api.get(`reports/?start_date=${startDate}&end_date=${endDate}`);
+      const res = await api.get('reports/', { params: { start_date: startDate, end_date: endDate } });
       setReportData(res.data);
+    } catch {
+      setMessage('Failed to generate report. Please try again.');
+    } finally {
+      setIsGenerating(false);
+    }
+  };
+
+  const downloadCsv = () => {
+    const csv = createReportCsv(reportData, startDate, endDate);
+    downloadReportCsv(csv, createReportFilename(startDate, endDate));
+  };
+
+  const backUpToDrive = async () => {
+    setIsBackingUp(true);
+    setMessage('');
+    setDriveLink('');
+    try {
+      const csv = createReportCsv(reportData, startDate, endDate);
+      const file = await uploadReportToGoogleDrive(
+        csv,
+        createReportFilename(startDate, endDate),
+        googleClientId
+      );
+      setMessage('Report backed up to Google Drive successfully.');
+      setDriveLink(file.webViewLink || '');
     } catch (err) {
-      alert('Failed to generate report.');
+      setMessage(`Google Drive backup failed: ${err.message}`);
+    } finally {
+      setIsBackingUp(false);
     }
   };
 
@@ -29,8 +88,43 @@ export default function Reports() {
           <label className="block text-xs font-bold uppercase text-slate-600 mb-1">End Date</label>
           <input type="date" required value={endDate} onChange={e => setEndDate(e.target.value)} className="border rounded px-3 py-2 text-sm" />
         </div>
-        <button type="submit" className="bg-sky-600 hover:bg-sky-700 text-white font-bold px-6 py-2 rounded text-sm shadow">Generate Report</button>
+        <button type="submit" disabled={isGenerating} className="bg-sky-600 hover:bg-sky-700 disabled:opacity-60 text-white font-bold px-6 py-2 rounded text-sm shadow">
+          {isGenerating ? 'Generating...' : 'Generate Report'}
+        </button>
       </form>
+
+      {message && (
+        <div role="status" className="rounded border border-sky-200 bg-sky-50 p-3 text-sm text-sky-800 break-words">
+          <p>{message}</p>
+          {driveLink && (
+            <a href={driveLink} target="_blank" rel="noreferrer" className="mt-1 inline-block underline">
+              Open report in Google Drive
+            </a>
+          )}
+        </div>
+      )}
+
+      {reportData && (
+        <div className="flex flex-wrap gap-3">
+          <button type="button" onClick={downloadCsv} className="rounded bg-emerald-600 px-4 py-2 text-sm font-bold text-white shadow hover:bg-emerald-700">
+            Download CSV
+          </button>
+          <button
+            type="button"
+            onClick={backUpToDrive}
+            disabled={!googleClientId || !driveReady || isBackingUp}
+            title={!googleClientId ? 'Set VITE_GOOGLE_CLIENT_ID to enable Google Drive backups.' : undefined}
+            className="rounded bg-slate-800 px-4 py-2 text-sm font-bold text-white shadow hover:bg-slate-900 disabled:cursor-not-allowed disabled:opacity-60"
+          >
+            {isBackingUp ? 'Backing up...' : 'Back up to Google Drive'}
+          </button>
+          {!googleClientId && (
+            <p className="self-center text-sm text-slate-600">
+              Google Drive backup needs a Google OAuth client ID. See frontend/README.md.
+            </p>
+          )}
+        </div>
+      )}
 
       {reportData && (
         <div className="space-y-6">
